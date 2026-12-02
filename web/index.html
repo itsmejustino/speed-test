@@ -917,7 +917,7 @@
   </section>
   <section class="box guide" id="guideBox">
     <h2><svg class="sicon" aria-hidden="true" focusable="false"><use href="#i-delta"/></svg>What the numbers mean</h2>
-    <p class="guide-intro">Plain-language explanations of each number, built on CCNA&reg; networking concepts. Sources include Cloudflare, Cisco, Microsoft, the IETF (the group that writes internet standards), the ITU, the FCC and M-Lab.</p>
+    <p class="guide-intro">Plain-language explanations of each number, built on CCNA&reg; networking concepts and sourced from Cloudflare, Cisco, Microsoft, the IETF (internet standards), the ITU, the FCC and M-Lab.</p>
 
     <details id="g-primer" open>
       <summary><span class="g-name">Start here: two ideas</span><span class="g-why">Layers and delay explain almost every result.</span></summary>
@@ -925,21 +925,21 @@
         <div class="g-grid">
           <section class="g-card">
             <h4>Layers</h4>
-            <p class="g-lead">Networks are built in layers. Each does one job and relies on the one below it, so the layer where a problem shows up tells you where to look.</p>
+            <p class="g-lead">Each layer does one job and relies on the one below. Where a problem shows up tells you where to look.</p>
             <ol class="layers">
-              <li><span class="lay">L4 Transport</span><span class="lay-what">TCP splits data into numbered packets and resends any that go missing.</span><span class="lay-here">Speed, resends</span></li>
-              <li><span class="lay">L3 Network</span><span class="lay-what">IP finds a path across the internet. ICMP carries its test and error messages, like ping.</span><span class="lay-here">Ping, route</span></li>
-              <li><span class="lay">L1–2 Link</span><span class="lay-what">The physical hop: Wi&#8209;Fi radio, Ethernet cable, or the modem line to your ISP.</span><span class="lay-here">Most loss and jitter</span></li>
+              <li><span class="lay">L4 Transport</span><span class="lay-what">TCP numbers packets and resends lost ones.</span><span class="lay-here">Speed, resends</span></li>
+              <li><span class="lay">L3 Network</span><span class="lay-what">IP finds the path. ICMP carries test and error messages, like ping.</span><span class="lay-here">Ping, route</span></li>
+              <li><span class="lay">L1–2 Link</span><span class="lay-what">The physical hop: Wi&#8209;Fi, Ethernet or the modem line.</span><span class="lay-here">Most loss and jitter</span></li>
             </ol>
           </section>
           <section class="g-card">
             <h4>Four delays in every ping</h4>
-            <p class="g-lead">Every round trip adds up four kinds of delay. Only one, queuing, changes much from moment to moment.</p>
+            <p class="g-lead">Every round trip adds four delays. Only queuing changes much from moment to moment.</p>
             <ul class="delays">
-              <li><b>Propagation</b> The signal traveling the distance. Fixed by physics; only a closer server helps.</li>
-              <li><b>Serialization</b> Putting a packet's bits onto the link. Tiny on modern connections.</li>
-              <li><b>Processing</b> Each router reading a packet and choosing where it goes. Usually well under 1 ms.</li>
-              <li><b>Queuing</b> Waiting in line behind other packets. <i>Near zero when quiet; grows when the line is busy.</i></li>
+              <li><b>Propagation</b> Travel time over the distance. Only a closer server helps.</li>
+              <li><b>Serialization</b> Putting bits on the wire. Tiny on modern links.</li>
+              <li><b>Processing</b> Routers reading and forwarding. Usually under 1 ms.</li>
+              <li><b>Queuing</b> Waiting behind other packets. <i>Near zero when quiet; grows when busy.</i></li>
             </ul>
           </section>
         </div>
@@ -953,10 +953,10 @@
     <details id="g-speed">
       <summary><span class="g-name">Download and upload</span><span class="g-why">Data moved per second, each way.</span></summary>
       <div class="g-body">
-        <div class="g-idea"><span class="chip">L4 · TCP</span><p>How many megabits per second (Mbps) reach you (download) and leave you (upload). Download matters for streaming and loading pages; upload matters for video calls, cloud backups and sending files.</p></div>
-        <p class="g-more">Your plan's number is the line's capacity, or bandwidth. This test measures throughput: what actually gets through. TCP slows itself down whenever packets are lost or round trips are long, so a line can have plenty of capacity and still test slow. The test uses several connections at once, the way browsers and apps do, and upload counts only data Cloudflare confirms it received.</p>
+        <div class="g-idea"><span class="chip">L4 · TCP</span><p>Measured in megabits per second (Mbps). Download matters for streaming and loading pages; upload for video calls, backups and sending files.</p></div>
+        <p class="g-more">Your plan's number is capacity (bandwidth). This test measures throughput: what actually gets through. TCP slows down whenever packets are lost or round trips are long, so a fast plan can still test slow. Like browsers and apps, the test uses several connections, and upload counts only data Cloudflare confirms it received.</p>
         <ul class="g-fix">
-          <li>Expect a little under your plan's number. Packet headers use part of the line.</li>
+          <li>Expect a little under your plan; packet headers use part of the line.</li>
           <li>Retest on a cable. Fine wired? The limit is Wi&#8209;Fi.</li>
           <li>Fix loss or bufferbloat first; speed often follows.</li>
         </ul>
@@ -971,8 +971,8 @@
     <details id="g-ping">
       <summary><span class="g-name">Ping</span><span class="g-why">Round trip to the server on a quiet line.</span></summary>
       <div class="g-body">
-        <div class="g-idea"><span class="chip">L3 · ICMP</span><p>How long a tiny message takes to reach the server and come back, in milliseconds (ms), while nothing else is using the line. It's the delay before anything you click starts to happen, so lower is better.</p></div>
-        <p class="g-more">This test sends ICMP echo requests, the same thing the <code>ping</code> command does, and times a TCP handshake instead if ICMP is blocked. Distance sets a minimum (see Physics floor), so a nearby server matters as much as a fast plan.</p>
+        <div class="g-idea"><span class="chip">L3 · ICMP</span><p>The delay before anything you click starts to happen, in milliseconds (ms). Lower is better.</p></div>
+        <p class="g-more">Measured with ICMP echo, like the <code>ping</code> command, or a TCP handshake if ICMP is blocked. Distance sets a minimum (see Physics floor), so a nearby server matters as much as a fast plan.</p>
         <div class="g-scale"><span class="lvl good">Under 20 ms</span><span class="lvl ok">20–50 ms</span><span class="lvl bad">Over 50 ms</span></div>
         <ul class="g-fix">
           <li>Far above the physics floor? Check the route.</li>
@@ -989,12 +989,12 @@
     <details id="g-bloat">
       <summary><span class="g-name">Bufferbloat</span><span class="g-why">How much ping rises when the line is busy.</span></summary>
       <div class="g-body">
-        <div class="g-idea"><span class="chip">Queuing · QoS</span><p>How much your ping rises while the line is busy downloading or uploading. It's why a video call stutters when someone else starts a big download, even on a fast plan.</p></div>
-        <p class="g-more">Routers hold extra packets in a waiting line called a buffer. When the buffer is too large, a call or game packet gets stuck behind a big download, sometimes for hundreds of milliseconds. A faster plan doesn't fix it. Smart queue management (SQM), such as FQ&#8209;CoDel, keeps the line short so urgent packets go first.</p>
+        <div class="g-idea"><span class="chip">Queuing · QoS</span><p>Why a video call stutters when someone starts a big download, even on a fast plan.</p></div>
+        <p class="g-more">Routers queue extra packets in a buffer. If it's too large, a call or game packet waits behind the download, sometimes for hundreds of milliseconds. A faster plan won't fix that. Smart queue management (SQM), such as FQ&#8209;CoDel, will, by keeping the queue short.</p>
         <div class="g-scale"><span class="lvl good">A · under 10 ms</span><span class="lvl ok">B · 10–20 · C · 20–50</span><span class="lvl bad">D · over 50 ms</span></div>
         <ul class="g-fix">
-          <li>Turn on QoS or SQM in your router. It may be called Smart Queue, Adaptive QoS or FQ&#8209;CoDel.</li>
-          <li>Set it a little below your measured speeds, then retest. The grade should rise.</li>
+          <li>Turn on QoS or SQM in your router (also called Smart Queue, Adaptive QoS or FQ&#8209;CoDel).</li>
+          <li>Set it a little below your measured speeds, then retest.</li>
         </ul>
         <div class="g-links">
           <a class="g-link" href="https://blog.cloudflare.com/how-does-cloudflares-speed-test-really-work/" target="_blank" rel="noopener">Cloudflare · Idle vs loaded latency</a>
@@ -1008,8 +1008,8 @@
     <details id="g-jitter">
       <summary><span class="g-name">Jitter</span><span class="g-why">How much ping varies from packet to packet.</span></summary>
       <div class="g-body">
-        <div class="g-idea"><span class="chip">Delay variation</span><p>How much the ping time changes from one packet to the next. A steady 40 ms is fine for a call; one that swings between 10 and 90 ms is not.</p></div>
-        <p class="g-more">Calls and games hold incoming audio and video back for a moment to smooth out uneven arrivals. Anything that arrives later than that is skipped, which is the choppy or robotic sound on a bad call. Jitter usually comes from queuing on a busy line or from Wi&#8209;Fi retrying packets.</p>
+        <div class="g-idea"><span class="chip">Delay variation</span><p>A steady 40 ms is fine for a call; one swinging between 10 and 90 ms is not.</p></div>
+        <p class="g-more">Calls and games briefly hold back audio and video to smooth out uneven arrivals. Anything later than that is dropped: the choppy, robotic sound on a bad call. The usual causes are queuing on a busy line or Wi&#8209;Fi resending packets.</p>
         <div class="g-scale"><span class="lvl good">Under 10 ms</span><span class="lvl ok">10–20 ms</span><span class="lvl bad">Over 20 ms</span></div>
         <ul class="g-fix">
           <li>Wi&#8209;Fi only? Use 5 GHz or move closer.</li>
@@ -1025,8 +1025,8 @@
     <details id="g-loss">
       <summary><span class="g-name">Packet loss</span><span class="g-why">Packets that never arrive.</span></summary>
       <div class="g-body">
-        <div class="g-idea"><span class="chip">L1–2 · L3 · L4</span><p>The share of packets that never arrive. Even 1–2% hurts: calls and games drop sound or freeze for a moment, and downloads slow sharply.</p></div>
-        <p class="g-more">Downloads slow because TCP treats every lost packet as a sign of congestion and backs off before resending it. Loss on a quiet line usually means a physical problem: weak Wi&#8209;Fi signal, a damaged cable or a noisy modem line. Loss that appears only during the speed test usually means router queues are overflowing.</p>
+        <div class="g-idea"><span class="chip">L1–2 · L3 · L4</span><p>Even 1–2% hurts: calls and games skip or freeze, and downloads slow sharply.</p></div>
+        <p class="g-more">Downloads slow because TCP reads each loss as congestion and backs off. Loss on a quiet line usually means a physical fault: weak Wi&#8209;Fi, a damaged cable or a noisy modem line. Loss only during the test usually means router queues are overflowing.</p>
         <div class="g-scale"><span class="lvl good">Under 1%</span><span class="lvl ok">1–5%</span><span class="lvl bad">Over 5%</span></div>
         <ul class="g-fix">
           <li>Loss when idle: check Wi&#8209;Fi, cables, modem.</li>
@@ -1044,12 +1044,12 @@
     <details id="g-route">
       <summary><span class="g-name">Route</span><span class="g-why">Each router on the way, and where delay is added.</span></summary>
       <div class="g-body">
-        <div class="g-idea"><span class="chip">L3 · TTL</span><p>The routers (hops) your traffic passes through to reach the server, with the delay to each. It shows where along the way a slowdown starts.</p></div>
-        <p class="g-more">Every packet carries a TTL (time to live) counter that each router lowers by one. When it reaches zero, that router drops the packet and sends back an ICMP "time exceeded" message, revealing itself. Traceroute sends packets with a TTL of 1, then 2, then 3, mapping the path one hop at a time. Look for the first hop where delay jumps and stays high for every hop after it.</p>
+        <div class="g-idea"><span class="chip">L3 · TTL</span><p>Shows where along the path a slowdown starts.</p></div>
+        <p class="g-more">Each router lowers a packet's TTL (time to live) by one. At zero, it drops the packet and replies with ICMP "time exceeded", revealing itself. Traceroute sends TTL 1, 2, 3 and so on to map the path hop by hop. Look for the first hop where delay jumps and stays high after it.</p>
         <ul class="g-fix">
-          <li>Hop 1 is your router. It should be a few ms.</li>
-          <li>A spike at one hop that's gone at the next is that router replying slowly, not a real delay.</li>
-          <li>"No answer" is a router rate-limiting replies, not a fault.</li>
+          <li>Hop 1 is your router: a few ms.</li>
+          <li>A spike that's gone by the next hop is a slow reply, not real delay.</li>
+          <li>"No answer" is rate-limiting, not a fault.</li>
         </ul>
         <div class="g-links">
           <a class="g-link" href="https://www.cloudflare.com/learning/ddos/glossary/internet-control-message-protocol-icmp/" target="_blank" rel="noopener">Cloudflare · ICMP and traceroute</a>
@@ -1062,8 +1062,8 @@
     <details id="g-distance">
       <summary><span class="g-name">Physics floor</span><span class="g-why">The fastest a ping could ever be.</span></summary>
       <div class="g-body">
-        <div class="g-idea"><span class="chip">Propagation delay</span><p>The lowest ping physically possible to that server, worked out from the distance between you. Each 100 km (62 miles) adds at least 1 ms of round trip.</p></div>
-        <p class="g-more">Light in fiber travels at about two-thirds of its speed in a vacuum, roughly 200 km (124 miles) per millisecond, and a round trip covers the distance twice. Cables don't run in straight lines, so real pings always sit somewhat above the floor. The gap above it is what routing, queuing and your own network add, and it's the part you can improve.</p>
+        <div class="g-idea"><span class="chip">Propagation delay</span><p>The lowest ping possible over the distance to the server: at least 1 ms per 100 km (62 miles).</p></div>
+        <p class="g-more">Light in fiber covers about 200 km (124 miles) per millisecond, and a round trip covers the distance twice. Cables don't run straight, so real pings sit above the floor. The gap is what routing, queuing and your network add: the part you can improve.</p>
         <ul class="g-fix">
           <li>Near the floor: nothing to gain.</li>
           <li>Below it: your IP location is approximate.</li>
@@ -1079,12 +1079,12 @@
     <details id="g-ratings">
       <summary><span class="g-name">Connection score and ratings</span><span class="g-why">One word for the whole line, and where each threshold comes from.</span></summary>
       <div class="g-body">
-        <div class="g-idea"><span class="chip">Score</span><p>The connection score is the weakest of three ratings: video calls, gaming and streaming. One weak spot shows instead of being averaged away. <b>Great</b> and <b>Good</b> mean everyday use works well; <b>Okay</b> or <b>Poor</b> names the use that suffers.</p></div>
-        <p class="g-more">Each rating compares your numbers with published targets for that use. <b>Okay</b> means it works, with trade-offs you may notice, like lower video quality or occasional lag. <b>Poor</b> means problems are likely.</p>
+        <div class="g-idea"><span class="chip">Score</span><p>The score is the weakest of three ratings (video calls, gaming, streaming), so one weak spot isn't averaged away.</p></div>
+        <p class="g-more">Each rating compares your numbers with published targets. <b>Great</b> or <b>Good</b>: works well. <b>Okay</b>: works, with trade-offs like lower video quality or occasional lag. <b>Poor</b>: problems are likely.</p>
         <ul class="g-fix">
-          <li><b>Ping, jitter, loss, bufferbloat, gaming:</b> Cloudflare's AIM bands. Gaming takes the weakest of loss, ping and bufferbloat. AIM leaves ping between 50 and 100 ms unscored, so it counts as poor here.</li>
-          <li><b>Video calls:</b> Microsoft's Teams targets. Under 100 ms round trip, 30 ms jitter, 1% loss.</li>
-          <li><b>Streaming:</b> Netflix. 15 Mbps for 4K, 5 for 1080p, 3 for 720p.</li>
+          <li><b>Ping, jitter, loss, bufferbloat, gaming:</b> Cloudflare's AIM bands. Gaming takes the weakest of loss, ping and bufferbloat; AIM leaves 50–100 ms ping unscored, so it counts as poor here.</li>
+          <li><b>Video calls:</b> Microsoft Teams targets: under 100 ms, 30 ms jitter, 1% loss.</li>
+          <li><b>Streaming:</b> Netflix: 15 Mbps for 4K, 5 for 1080p, 3 for 720p.</li>
         </ul>
         <div class="g-links">
           <a class="g-link" href="https://blog.cloudflare.com/aim-database-for-internet-quality/" target="_blank" rel="noopener">Cloudflare · AIM scores</a>
@@ -1099,11 +1099,11 @@
       <summary><span class="g-name">Fair testing</span><span class="g-why">Make results comparable.</span></summary>
       <div class="g-body">
         <ul class="g-fix">
-          <li>Test wired and on Wi&#8209;Fi. If wired is fast and Wi&#8209;Fi is slow, the problem is inside your home, not your ISP.</li>
-          <li>Pause other downloads, streams and backups. They share the line and lower the result.</li>
-          <li>Test at different times. Speeds that dip only in the evening point to congestion at your ISP.</li>
-          <li>Run a few tests and go by the middle result. One test can be thrown off by a brief spike.</li>
-          <li>Turn off VPNs unless you're testing them. A VPN adds its own route and overhead.</li>
+          <li>Test wired and on Wi&#8209;Fi. Wired fast, Wi&#8209;Fi slow? The problem is in your home, not your ISP.</li>
+          <li>Pause other downloads, streams and backups; they share the line.</li>
+          <li>Test at different times. Evening-only dips point to ISP congestion.</li>
+          <li>Run a few tests and go by the middle result.</li>
+          <li>Turn off VPNs unless you're testing them.</li>
         </ul>
         <div class="g-links">
           <a class="g-link" href="https://www.fcc.gov/measuring-broadband-america" target="_blank" rel="noopener">FCC · Measuring Broadband America</a>
