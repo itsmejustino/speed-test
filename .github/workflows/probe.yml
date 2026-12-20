@@ -1,0 +1,24 @@
+name: Probe (experiment)
+
+# Measures how Cloudflare's speed test service scales with connections and
+# request size from a GitHub runner. Experiment only; runs on claude/* branches.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["tools/cfprobe/**", ".github/workflows/probe.yml"]
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build -o probe.exe ./tools/cfprobe
+      - name: Upload by connections (50 MB requests)
+        run: ./probe.exe -dir up -conns 1,4,8,16,24 -sizes 50 -seconds 7
+      - name: Upload by request size (16 connections)
+        run: ./probe.exe -dir up -conns 16 -sizes 10,25,100 -seconds 7
+      - name: Download by connections (25 MB requests)
+        run: ./probe.exe -dir down -conns 6,16 -sizes 25 -seconds 7
