@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -250,6 +251,9 @@ func (r *Run) run() (*Result, error) {
 		_, port, err := net.SplitHostPort(addr)
 		if err != nil {
 			port = r.port
+		}
+		if os.Getenv("ST_EXP_NOPIN") != "" {
+			return d.DialContext(ctx, network, addr)
 		}
 		return d.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), port))
 	}
@@ -771,6 +775,9 @@ loop:
 // from one address.
 func requestSize(max, moved int64, elapsed time.Duration, streams int, seconds float64) int64 {
 	const first = 2e6
+	if os.Getenv("ST_EXP_FIXED") != "" {
+		return max
+	}
 	want := int64(first)
 	if moved > 0 && elapsed > 250*time.Millisecond && streams > 0 {
 		want = int64(float64(moved) / elapsed.Seconds() / float64(streams) * seconds)
@@ -899,6 +906,9 @@ func (r *Run) choosePinger() (string, pinger) {
 
 func (r *Run) probeLoop(ctx context.Context, wg *sync.WaitGroup, ping pinger, method string) {
 	defer wg.Done()
+	if os.Getenv("ST_EXP_NOPROBE") != "" {
+		return
+	}
 	rate := r.cfg.ProbeRate
 	if method == "TCP connect" && rate > 10 {
 		rate = 10 // opening connections is heavier than a ping

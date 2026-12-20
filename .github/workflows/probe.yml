@@ -1,11 +1,10 @@
 name: Probe (experiment)
 
-# Measures how Cloudflare's speed test service scales with connections and
-# request size from a GitHub runner. Experiment only; runs on claude/* branches.
+# Experiment only: finds what holds the engine below what Cloudflare can do.
 on:
   push:
     branches: ["claude/**"]
-    paths: ["tools/cfprobe/**", ".github/workflows/probe.yml"]
+    paths: ["tools/cfprobe/**", ".github/workflows/probe.yml", "engine.go", "meta.go"]
 
 jobs:
   probe:
@@ -15,10 +14,25 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: go build -o probe.exe ./tools/cfprobe
-      - name: Upload by connections (50 MB requests)
-        run: ./probe.exe -dir up -conns 1,4,8,16,24 -sizes 50 -seconds 7
-      - name: Upload by request size (16 connections)
-        run: ./probe.exe -dir up -conns 16 -sizes 10,25,100 -seconds 7
-      - name: Download by connections (25 MB requests)
-        run: ./probe.exe -dir down -conns 6,16 -sizes 25 -seconds 7
+      - run: |
+          go build -o probe.exe ./tools/cfprobe
+          go build -o st.exe .
+      - name: Engine variants vs raw probe, 2 rounds
+        shell: pwsh
+        run: |
+          function Eng($name, $vars) {
+            foreach ($k in "ST_EXP_NOPIN","ST_EXP_PLAINHDR","ST_EXP_NOPROBE","ST_EXP_FIXED") { Remove-Item "Env:$k" -ErrorAction SilentlyContinue }
+            foreach ($k in $vars) { Set-Item "Env:$k" "1" }
+            $j = ./st.exe -run -json -data $env:RUNNER_TEMP | ConvertFrom-Json
+            "{0,-28} down {1,7:N0}  up {2,7:N0} (sent {3,7:N0})  reqs {4}/{5}  probes {6}" -f $name, $j.download.mbps, $j.upload.mbps, $j.upload.sentMbps, $j.download.requests, $j.upload.requests, $j.probeMethod
+            Start-Sleep 3
+          }
+          foreach ($round in 1,2) {
+            "--- round $round"
+            ./probe.exe -dir down -conns 6 -sizes 25 -seconds 10 -warm 2.5
+            ./probe.exe -dir up -conns 6 -sizes 50 -seconds 10 -warm 2.5
+            Eng "engine as is" @()
+            Eng "engine no probes" @("ST_EXP_NOPROBE")
+            Eng "engine fixed sizes" @("ST_EXP_FIXED")
+            Eng "engine all four off" @("ST_EXP_NOPIN","ST_EXP_PLAINHDR","ST_EXP_NOPROBE","ST_EXP_FIXED")
+          }

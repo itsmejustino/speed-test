@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptrace"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -158,6 +159,9 @@ func browserHeaders(req *http.Request, site string) {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 SpeedTest-native/1.1")
 	req.Header.Set("Referer", site+"/")
 	req.Header.Set("Origin", site)
+	if os.Getenv("ST_EXP_PLAINHDR") != "" {
+		return
+	}
 	req.Header.Set("Accept", "*/*")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	req.Header.Set("Sec-Fetch-Mode", "cors")
