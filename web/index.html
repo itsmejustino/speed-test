@@ -1148,6 +1148,10 @@
       <p class="help">Each is its own TCP connection. More helps on fast or long-distance lines.</p>
     </div>
     <div class="field">
+      <label for="sAddStreams">Add connections on fast lines</label><input type="checkbox" id="sAddStreams">
+      <p class="help">When each connection already carries 200&nbsp;Mbps or more, more are opened, up to 24, so a multi-gigabit line isn&rsquo;t held back by the count above. Turn off to test with exactly that many, such as one connection to see what a single flow can do.</p>
+    </div>
+    <div class="field">
       <label for="sRate">Pings per second</label><input type="number" id="sRate" min="2" max="50" step="1">
       <p class="help">Sent for the whole test, to measure latency under load and packet loss.</p>
     </div>
@@ -1220,9 +1224,9 @@ function speedEngine(post) {
   // (end of the warm-up to the last moment each still had an answer to come)
   // are added up. Null when that window is under a second.
   function confirmedMbps(done, warm) {
-    var end = -1;
-    done.forEach(function (list) { if (list.length) { var l = list[list.length - 1].at; if (end < 0 || l < end) end = l; } });
-    if (end - warm < 1) return null;
+    var end = -1, empty = false;
+    done.forEach(function (list) { if (!list.length) { empty = true; return; } var l = list[list.length - 1].at; if (end < 0 || l < end) end = l; });
+    if (empty || end - warm < 1) return null;   // a connection with no answer can't be confirmed; leaving it out would read low
     var bytes = 0;
     done.forEach(function (list) {
       var prev = 0;
@@ -2303,8 +2307,13 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     fl.forEach(function (f) { L.push('- ' + f[1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')); });
     (r.warnings || []).forEach(function (w) { L.push('Note: ' + w); });
     L.push('');
-    L.push('Test: ' + r.config.directionSeconds + ' s each way, ' + r.config.streams + ' connections, ' + r.config.warmupSeconds + ' s warm-up left out');
+    L.push('Test: ' + r.config.directionSeconds + ' s each way, ' + connText(r) + ', ' + r.config.warmupSeconds + ' s warm-up left out');
     return L.join('\n') + '\n';
+  }
+  // "6 connections", or with more added on a fast line, "6 connections (download 18, upload 24)".
+  function connText(r) {
+    var n = r.config.streams, d = r.download.streams || n, u = r.upload.streams || n;
+    return n + ' connections' + (d !== n || u !== n ? ' (download ' + d + ', upload ' + u + ')' : '');
   }
   $('copyReport').addEventListener('click', function () {
     var r = ui.reportOf; if (!r) return;
@@ -2379,14 +2388,14 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
   function exportCSV() {
     var cols = ['when', 'server_colo', 'server_ip', 'client_ip', 'isp', 'asn', 'distance_km', 'idle_ms', 'idle_jitter_ms', 'loss_pct',
       'download_mbps', 'download_median_mbps', 'download_p90_mbps', 'upload_mbps', 'upload_median_mbps', 'upload_p90_mbps', 'upload_server_confirmed', 'upload_sent_mbps',
-      'download_loaded_ms', 'upload_loaded_ms', 'bufferbloat_ms', 'bufferbloat_grade', 'connection_score', 'server_min_rtt_ms', 'server_retrans_pct', 'route_hops', 'probe_method', 'seconds_each_way', 'connections'];
+      'download_loaded_ms', 'upload_loaded_ms', 'bufferbloat_ms', 'bufferbloat_grade', 'connection_score', 'server_min_rtt_ms', 'server_retrans_pct', 'route_hops', 'probe_method', 'seconds_each_way', 'connections', 'download_connections', 'upload_connections'];
     var esc = function (v) { v = v == null ? '' : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     var rows = history.map(function (r) {
       var bloat = Math.max(0, r.download.bloatMs || 0, r.upload.bloatMs || 0), sv = r.download.server || {};
       return [new Date(r.when).toISOString(), r.server.colo, r.server.ip, r.client.ip, r.client.isp, r.client.asn, r.distanceKm ? r.distanceKm.toFixed(1) : '',
         r.idle.median, r.idle.jitter, r.lossPct, r.download.mbps, r.download.median, r.download.p90, r.upload.mbps, r.upload.median, r.upload.p90, r.upload.confirmed ? 'yes' : 'no', r.upload.sentMbps || '',
         r.download.latency.median, r.upload.latency.median, bloat.toFixed(2), bloatGrade(bloat), connectionScore(r).level, sv.minRtt, sv.retransPct,
-        r.route ? r.route.length : '', r.probeMethod, r.config.directionSeconds, r.config.streams].map(function (v) {
+        r.route ? r.route.length : '', r.probeMethod, r.config.directionSeconds, r.config.streams, r.download.streams || r.config.streams, r.upload.streams || r.config.streams].map(function (v) {
           return esc(typeof v === 'number' ? Math.round(v * 1000) / 1000 : v);
         }).join(',');
     });
@@ -2491,7 +2500,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
       ['Upload', fmtMbps(r.upload.mbps) + ' Mbps'],
       ['  median / 90th', fmtMbps(r.upload.median) + ' / ' + fmtMbps(r.upload.p90)],
       ['  peak', fmtMbps(r.upload.peak) + ' Mbps, ' + fmtBytes(r.upload.bytes)],
-      ['Test', r.config.directionSeconds + ' s each way, ' + r.config.streams + ' connections']
+      ['Test', r.config.directionSeconds + ' s each way, ' + connText(r)]
     ]);
     wrap.appendChild(grid);
     var act = h('div', 'detail-actions');
@@ -3174,6 +3183,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     $('sDir').value = s.directionSeconds; $('sDirOut').textContent = s.directionSeconds + ' s';
     $('sIdle').value = s.idleSeconds; $('sWarm').value = s.warmupSeconds;
     $('sStreams').value = s.streams; $('sRate').value = s.probeRate;
+    $('sAddStreams').checked = !s.fixedStreams;
     $('sToken').value = ''; $('sToken').dataset.keep = s.radarToken ? '1' : '';
     $('sToken').placeholder = s.radarToken ? 'A token is saved. Type a new one to replace it.' : 'Paste a token';
     estimate();
@@ -3208,7 +3218,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     var body = {
       server: settings.server,
       directionSeconds: +$('sDir').value, idleSeconds: +$('sIdle').value, warmupSeconds: +$('sWarm').value,
-      streams: +$('sStreams').value, probeRate: +$('sRate').value,
+      streams: +$('sStreams').value, probeRate: +$('sRate').value, fixedStreams: !$('sAddStreams').checked,
       radarToken: tok || ($('sToken').dataset.keep ? '__keep__' : '')
     };
     post('/api/settings', body).then(function (s) { settings = s; $('settings').close(); setStatus(running ? 'Settings saved. They apply from the next test.' : 'Settings saved.'); if (live && live.result && !viewing) renderCompare(live.result); })
@@ -3301,6 +3311,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
     document.documentElement.classList.add('web');
     $('sStreams').max = 4; $('sRate').max = 20;
     $('sToken').closest('.field').hidden = true;
+    $('sAddStreams').closest('.field').hidden = true;   // a browser shares one connection between requests
     $('routeBox').hidden = true; $('cmpBox').hidden = true;
     var note = desktopNote('Route tracing, adapter details and comparing with other users need Windows features a browser doesn\u2019t have. ');
     note.className = 'muted web-note'; $('connBox').appendChild(note);

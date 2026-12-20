@@ -195,18 +195,29 @@ func TestRequestSize(t *testing.T) {
 
 func TestConfirmedMbps(t *testing.T) {
 	s := func(v float64) time.Duration { return time.Duration(v * float64(time.Second)) }
+	zero := []time.Duration{0, 0}
 	// Two connections, each confirming 10 MB every 2 s after the warm-up: 40 + 40 Mbps.
 	done := [][]completion{
 		{{s(1), 2e6}, {s(3), 10e6}, {s(5), 10e6}, {s(7), 10e6}},
 		{{s(2), 2e6}, {s(4), 10e6}, {s(6), 10e6}, {s(8), 10e6}},
 	}
-	got, ok := confirmedMbps(done, s(2.5))
+	got, ok := confirmedMbps(done, zero, s(2.5))
 	if !ok || got < 79.9 || got > 80.1 {
 		t.Fatalf("confirmedMbps = %.2f, %v; want 80, true", got, ok)
 	}
+	// A connection added at 2 s: its first 10 MB took 2 s, not 4.
+	late := [][]completion{done[0], {{s(4), 10e6}, {s(6), 10e6}, {s(8), 10e6}}}
+	got, ok = confirmedMbps(late, []time.Duration{0, s(2)}, s(2.5))
+	if !ok || got < 79.9 || got > 80.1 {
+		t.Fatalf("late connection: confirmedMbps = %.2f, %v; want 80, true", got, ok)
+	}
+	// A connection that never had an answer: its bytes can't be confirmed.
+	if _, ok := confirmedMbps([][]completion{done[0], nil}, zero, s(2.5)); ok {
+		t.Fatal("want ok=false when a connection had no answer")
+	}
 	// A connection whose answers stop soon after the warm-up leaves no shared window.
 	done[1] = []completion{{s(2), 2e6}, {s(3), 10e6}}
-	if _, ok := confirmedMbps(done, s(2.5)); ok {
+	if _, ok := confirmedMbps(done, zero, s(2.5)); ok {
 		t.Fatal("want ok=false when the shared window is under a second")
 	}
 }

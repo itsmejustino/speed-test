@@ -4,7 +4,7 @@ A Windows speed test for network engineers. A native Go engine measures your con
 
 ## What it measures
 
-- **Download and upload:** steady-state throughput over several TCP connections, after warm-up. Upload is counted from what Cloudflare confirms it received, not from what left the computer.
+- **Download and upload:** steady-state throughput over several TCP connections, after warm-up. On a multi-gigabit line more connections are opened, up to 24, so the connection count doesn't cap the result. Upload is counted from what Cloudflare confirms it received, not from what left the computer.
 - **Ping and jitter:** idle, and while the line is busy (bufferbloat).
 - **Packet loss:** lost pings, packets the server resent, and packets Windows resent.
 - **Route:** each hop to the server, using ICMP with rising TTL.

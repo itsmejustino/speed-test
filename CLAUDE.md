@@ -57,25 +57,47 @@ The owner is a network engineer. Goals, in order:
 | `cli.go` | `-run` mode: text report or `-json` |
 | `compare.go` | `-compare`: runs this test, M-Lab `ndt7-client` and Ookla `speedtest` back to back, rotating order, median and spread, CSV |
 | `web/index.html` | The whole page, the web engine (`<script type="text/plain" id="engineSrc">`, run in a blob Worker), styles, guide |
-| `tools/cfmock` | Local stand-in for speed.cloudflare.com with fixed download and upload rates |
+| `tools/cfmock` | Local stand-in for speed.cloudflare.com with fixed download and upload rates; `-delay` mimics Cloudflare's per-request cost, `-perreq` caps each request's own rate |
+| `tools/cfprobe` | Experiment tool: measures how the real service scales with connection count and request size (per-request rate, server answer time). `probe.yml` runs it on a GitHub Windows runner |
 
 The exe embeds `web/index.html`, so text changes reach the desktop app only
 with a new release. The web version updates on every push to main.
 
 ## Measurement decisions (don't undo without measuring)
 
-- **Request sizing.** Each request is sized from the speed measured so far to
-  take about 2 s (download) or 3 s (upload) per connection; the first is 2 MB.
-  Doubling sizes caused bursts that Cloudflare refused. Upload at 1 s per
-  request was accurate on the test server but read ~30% low live, because
-  Cloudflare adds 50–300 ms per request. 3 s was the best balance.
+- **Request sizing.** Each request is sized to take about 2 s (download) or
+  3 s (upload) per connection. Doubling sizes caused bursts that Cloudflare
+  refused. Upload at 1 s per request was accurate on the test server but read
+  ~30% low live, because Cloudflare adds 50–300 ms per request. 3 s was the
+  best balance. Downloads: first 2 MB, then from the speed so far.
+  **Uploads (Go engine):** first 256 KB, then from that connection's own last
+  server-confirmed request, at most 4× the previous one. Sizing from bytes
+  *sent* overshot: the send buffers swallow several MB at the start, so on a
+  slow uplink requests ran past the end of the phase (10 Mbps failed outright;
+  40 Mbps went unconfirmed 2 runs in 8, reading 15–18% low). The 4× cap stops
+  an early answer, taken while one connection had the line to itself, from
+  sizing a request the shared line can't finish.
+- **Connections scale up on fast lines (Go engine).** Measured live from a
+  GitHub Windows runner (`tools/cfprobe`, Dec 2026): each connection to
+  Cloudflare tops out around 0.4–1.1 Gbps up and 1–2 Gbps down, varying by
+  runner, and the total grows with the count (16 connections: about 11 Gbps
+  up). So six can't fill a multi-gigabit line; that was the old 1–2 Gbps
+  upload ceiling. Rule: once a second from 1 s in, while each connection
+  carries ≥200 Mbps and the last batch raised the total by ≥10%, open another
+  batch of the setting's count, up to 24, until 40% of the phase (6 s at
+  most). The steady state starts 1 s after the last batch. `fixedStreams`
+  turns it off (single-flow troubleshooting). Each phase reports the count it
+  used (`streams`). A 1 Gbps line with six connections never triggers it.
 - **Server-confirmed upload.** An upload request's answer means every byte
   arrived. Each request's bytes are spread over the time since the previous
   answer on its connection, then summed over a shared window, from the end of
   warm-up to the earliest last answer across connections. Needs ≥1 s of
-  window; otherwise the sent-bytes figure is used and the result isn't marked
-  confirmed. Same estimator in Go (`confirmedMbps`) and JS. An earlier version
-  that used a separate window per connection read 3–6% high.
+  window, and an answer on every connection (a connection with none would
+  silently drop its bytes and read low); otherwise the sent-bytes figure is
+  used and the result isn't marked confirmed. A connection opened mid-phase
+  spreads its first request from when it opened, not from the phase start.
+  Same estimator in Go (`confirmedMbps`) and JS. An earlier version that used
+  a separate window per connection read 3–6% high.
 - **Warm-up** (default 2.5 s) is left out of each phase while TCP ramps up.
 - **Ping in the browser:** Resource Timing minus Cloudflare's Server-Timing
   (`cfSpeedEdge` + `cfSpeedWorker`), after warm-up pings.
@@ -105,7 +127,9 @@ tiles. The page has extensive mobile CSS (breakpoints at 640 and 380 px,
 
 ### Validating accuracy
 
-1. `go run ./tools/cfmock -down 400 -up 40`
+1. `go run ./tools/cfmock -down 400 -up 40` (also check a slow uplink,
+   `-down 50 -up 10 -delay 150ms`, and a multi-gigabit line with a
+   per-connection limit, `-down 5000 -up 5000 -perreq 400 -delay 100ms`)
 2. Desktop: Settings > Server = `http://127.0.0.1:9000`. Web: serve `web/` and
    open `?web&server=http://127.0.0.1:9000` (add `&noprogress` to mimic Safari).
 3. Results should be within about 2% of the configured rates.
@@ -131,11 +155,9 @@ with `ndt7-client.exe` and Ookla's `speedtest.exe` next to it.
 
 ## Known limits and next steps
 
-- **Upload ceiling on multi-gigabit links**: about 1–2 Gbps, where M-Lab
-  reached 6.6 Gbps on a GitHub runner. Likely the 25 MB request cap, six
-  HTTP/1.1 connections and Cloudflare's per-request cost. Next fix: more
-  connections and larger requests once speed passes about 1 Gbps, then
-  re-check with `-compare`.
+- **Web version on multi-gigabit lines**: a browser runs every request over
+  one shared HTTP/2 connection, so it is held to one connection's rate (about
+  0.4–1.1 Gbps up from a runner). The desktop app has no such limit.
 - Download varies a lot run to run on very fast links (1.6–7.8 Gbps on CI).
 - Ping differs from M-Lab by about 1 ms by design: M-Lab reads the kernel's TCP
   minimum RTT; we time a full round trip.

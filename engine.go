@@ -582,15 +582,26 @@ func (r *Run) transfer(kind string) (PhaseStats, error) {
 	var failErr error
 	fail := func(e error) { failOnce.Do(func() { failErr = e; cancel() }) }
 
+	// Connections: the setting's count to start with. On a fast line more are
+	// added during the ramp-up (see below), up to maxStreams, unless the
+	// setting asks for a fixed count.
+	base := r.cfg.Streams
+	limit := base
+	if !r.cfg.FixedStreams {
+		limit = max(base, maxStreams)
+	}
 	var wg sync.WaitGroup
-	streamsDone := int32(0)
+	var active, streamsDone int32
 	var l4mu sync.Mutex
-	l4 := make([]*l4Snapshot, r.cfg.Streams)
+	l4 := make([]*l4Snapshot, limit)
 	var doneMu sync.Mutex
-	done := make([][]completion, r.cfg.Streams) // uploads the server confirmed, per connection
-	for i := 0; i < r.cfg.Streams; i++ {
+	done := make([][]completion, limit) // uploads the server confirmed, per connection
+	starts := make([]time.Duration, limit)
+	launch := func() {
+		slot := int(atomic.LoadInt32(&active))
+		starts[slot] = time.Since(began)
+		atomic.AddInt32(&active, 1)
 		wg.Add(1)
-		slot := i
 		onL4 := func(s l4Snapshot) { l4mu.Lock(); l4[slot] = &s; l4mu.Unlock() }
 		go func() {
 			defer wg.Done()
@@ -599,10 +610,28 @@ func (r *Run) transfer(kind string) (PhaseStats, error) {
 			defer tr.CloseIdleConnections()
 			c := &http.Client{Transport: tr}
 			errs := 0
+			var lastSize int64         // this connection's last confirmed upload...
+			var lastTook time.Duration // ...and how long it took
 			for ctx.Err() == nil {
 				idx := atomic.LoadInt32(&sizeIdx)
-				size := requestSize(sizes[idx], atomic.LoadInt64(&moved), time.Since(began), r.cfg.Streams, target)
+				size := requestSize(sizes[idx], atomic.LoadInt64(&moved), time.Since(began), int(atomic.LoadInt32(&active)), target)
+				if kind == "upload" {
+					// Uploads are sized from what the server confirmed on this
+					// connection: bytes sent so far include whatever sits in the send
+					// buffers, which early on can be several times what the line
+					// carried. The first is small, so a slow uplink answers within
+					// seconds (2 MB over a 10 Mbps line shared by six connections
+					// takes ten), and each is at most four times the last: an early
+					// answer can come while a connection has the line to itself,
+					// before the others have ramped up.
+					size = firstUpload
+					if lastTook > 0 {
+						want := int64(float64(lastSize) / lastTook.Seconds() * target)
+						size = min(sizes[idx], 4*lastSize, max(firstUpload, want))
+					}
+				}
 				atomic.AddInt64(&requests, 1)
+				sent := time.Now()
 				status, err := r.request(ctx, c, kind, size, &moved, onL4)
 				if ctx.Err() != nil {
 					return
@@ -615,6 +644,7 @@ func (r *Run) transfer(kind string) (PhaseStats, error) {
 				case status >= 200 && status < 300 && err == nil:
 					errs = 0
 					if kind == "upload" {
+						lastSize, lastTook = size, time.Since(sent)
 						doneMu.Lock()
 						done[slot] = append(done[slot], completion{at: time.Since(began), bytes: size})
 						doneMu.Unlock()
@@ -638,6 +668,9 @@ func (r *Run) transfer(kind string) (PhaseStats, error) {
 			}
 		}()
 	}
+	for i := 0; i < base; i++ {
+		launch()
+	}
 
 	// Sampling: every 250 ms, how many bytes have moved.
 	type point struct {
@@ -649,6 +682,15 @@ func (r *Run) transfer(kind string) (PhaseStats, error) {
 	n := 0
 	tick := time.NewTicker(250 * time.Millisecond)
 	lastMove, lastBytes := time.Now(), int64(0)
+	// Ramp-up: once a second, while each connection carries at least
+	// addStreamMbps and the last batch added raised the total by 10% or more,
+	// add another batch. Measured live against Cloudflare from a GitHub runner,
+	// each connection tops out around 0.4 to 1.1 Gbps up and 1 to 2 Gbps down,
+	// and the total grows with the connection count (16 reached 11 Gbps up), so
+	// six alone can't fill a multi-gigabit line. The steady state starts a
+	// second after the last batch, once the new connections have ramped up.
+	steadyFrom := warm
+	nextCheck, rampUntil, lastAddRate := 1.0, math.Min(6, 0.4*dur.Seconds()), 0.0
 loop:
 	for {
 		select {
@@ -679,6 +721,21 @@ loop:
 			r.mu.Unlock()
 			r.emit("sample", "s", s, "bytes", b)
 
+			if n := int(atomic.LoadInt32(&active)); el >= nextCheck && el <= rampUntil && n < limit && len(pts) >= 3 {
+				nextCheck = el + 1
+				a := pts[len(pts)-3] // half a second ago
+				rate := float64(b-a.b) * 8 / 1e6 / (el - a.el)
+				if rate/float64(n) >= addStreamMbps && rate >= lastAddRate*1.1 {
+					lastAddRate = rate
+					for k := 0; k < base && n+k < limit; k++ {
+						launch()
+					}
+					steadyFrom = math.Max(steadyFrom, el+1)
+				} else {
+					rampUntil = 0 // no gain left to find
+				}
+			}
+
 			if b != lastBytes {
 				lastBytes, lastMove = b, now
 			} else if now.Sub(lastMove) > 5*time.Second {
@@ -690,7 +747,7 @@ loop:
 				}
 				break loop
 			}
-			if el >= dur.Seconds() || atomic.LoadInt32(&streamsDone) == int32(r.cfg.Streams) {
+			if el >= dur.Seconds() || atomic.LoadInt32(&streamsDone) == atomic.LoadInt32(&active) {
 				cancel()
 				break loop
 			}
@@ -711,7 +768,7 @@ loop:
 	// Steady state: everything after the warm-up.
 	first := pts[0]
 	for _, p := range pts {
-		if p.el >= warm {
+		if p.el >= steadyFrom {
 			first = p
 			break
 		}
@@ -720,7 +777,17 @@ loop:
 	if last.el-first.el < 1 {
 		first = pts[0]
 	}
-	if last.el <= first.el || last.b <= first.b {
+	// Upload: what the server confirmed it received. On a slow uplink the send
+	// buffers can swallow every request at the start, so that bytes sent stop
+	// moving for a while; the server's answers still count.
+	conf, confirmed := 0.0, false
+	if kind == "upload" {
+		doneMu.Lock()
+		n := atomic.LoadInt32(&active)
+		conf, confirmed = confirmedMbps(done[:n], starts[:n], time.Duration(first.el*float64(time.Second)))
+		doneMu.Unlock()
+	}
+	if !confirmed && (last.el <= first.el || last.b <= first.b) {
 		return PhaseStats{}, &testError{title(kind) + " moved no data."}
 	}
 	// Readings over one-second windows, a quarter second apart. Shorter windows
@@ -733,11 +800,11 @@ loop:
 		}
 	}
 	st := PhaseStats{
-		Mbps:     float64(last.b-first.b) * 8 / 1e6 / (last.el - first.el),
+		Mbps:     math.Max(0, float64(last.b-first.b)*8/1e6/math.Max(last.el-first.el, 1e-3)),
 		Bytes:    last.b,
 		Seconds:  last.el,
 		Requests: atomic.LoadInt64(&requests),
-		Streams:  r.cfg.Streams,
+		Streams:  int(atomic.LoadInt32(&active)),
 		FileSize: sizes[atomic.LoadInt32(&sizeIdx)],
 	}
 	if len(readings) > 0 {
@@ -750,13 +817,8 @@ loop:
 	l4mu.Lock()
 	st.Server = summarizeL4(l4)
 	l4mu.Unlock()
-	if kind == "upload" {
-		doneMu.Lock()
-		c, ok := confirmedMbps(done, time.Duration(warm*float64(time.Second)))
-		doneMu.Unlock()
-		if ok {
-			st.SentMbps, st.Mbps, st.Confirmed = st.Mbps, c, true
-		}
+	if confirmed {
+		st.SentMbps, st.Mbps, st.Confirmed = st.Mbps, conf, true
 	}
 	r.emit("phaseResult", "name", kind, "stats", st)
 	return st, nil
@@ -769,6 +831,14 @@ loop:
 // largest size. The first request on each connection is 2 MB. Sizes never step
 // up in a burst of quick requests: Cloudflare refuses a run of rapid requests
 // from one address.
+// Connections are added on fast lines up to this many, in batches of the
+// setting's count, while each carries at least addStreamMbps.
+const (
+	maxStreams    = 24
+	addStreamMbps = 200.0
+	firstUpload   = 256 << 10 // bytes
+)
+
 func requestSize(max, moved int64, elapsed time.Duration, streams int, seconds float64) int64 {
 	const first = 2e6
 	want := int64(first)
@@ -796,12 +866,14 @@ type completion struct {
 // fall inside one window shared by every connection are added up. The window
 // runs from the end of the warm-up to the last moment every connection still
 // had an answer to come, so nothing cut off at the end is counted. ok is
-// false when that window is shorter than a second.
-func confirmedMbps(done [][]completion, warm time.Duration) (mbps float64, ok bool) {
+// false when that window is shorter than a second, or when a connection never
+// had an answer (its bytes can't be confirmed).
+func confirmedMbps(done [][]completion, starts []time.Duration, warm time.Duration) (mbps float64, ok bool) {
 	end := time.Duration(-1)
 	for _, list := range done {
 		if len(list) == 0 {
-			continue
+			// Its bytes can't be confirmed, and leaving them out would read low.
+			return 0, false
 		}
 		if last := list[len(list)-1].at; end < 0 || last < end {
 			end = last
@@ -811,8 +883,8 @@ func confirmedMbps(done [][]completion, warm time.Duration) (mbps float64, ok bo
 		return 0, false
 	}
 	var bytes float64
-	for _, list := range done {
-		prev := time.Duration(0)
+	for i, list := range done {
+		prev := starts[i] // a connection added later sent nothing before it opened
 		for _, c := range list {
 			lo, hi := max(prev, warm), min(c.at, end)
 			if hi > lo && c.at > prev {

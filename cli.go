@@ -178,7 +178,11 @@ func textReport(r *Result) string {
 		line("Note: %s", w)
 	}
 	line("")
-	line("Test: %s s each way, %d connections, %s s warm-up left out", trimNum(r.Config.DirectionSeconds), r.Config.Streams, trimNum(r.Config.WarmupSeconds))
+	conns := fmt.Sprintf("%d connections", r.Config.Streams)
+	if d, u := r.Download.Streams, r.Upload.Streams; d != r.Config.Streams || u != r.Config.Streams {
+		conns += fmt.Sprintf(" (download %d, upload %d)", d, u)
+	}
+	line("Test: %s s each way, %s, %s s warm-up left out", trimNum(r.Config.DirectionSeconds), conns, trimNum(r.Config.WarmupSeconds))
 	return b.String()
 }
 

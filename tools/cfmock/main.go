@@ -9,6 +9,12 @@
 // (add &noprogress to mimic Safari's sparse upload progress).
 //
 // Like Cloudflare, /meta and downloads over 10 MB need a Referer.
+//
+// To mimic Cloudflare's per-request cost, -delay adds a pause before each
+// answer (upload) or first byte (download); -perreq caps each request's own
+// rate, as a server that handles every request separately would.
+//
+//	go run ./tools/cfmock -down 5000 -up 5000 -delay 150 -perreq 400
 package main
 
 import (
@@ -29,12 +35,17 @@ type bucket struct {
 }
 
 func (b *bucket) take(n int) {
+	if b == nil {
+		return
+	}
 	for {
 		b.mu.Lock()
 		now := time.Now()
 		b.tok += now.Sub(b.last).Seconds() * b.rate
-		if b.tok > b.rate/20 {
-			b.tok = b.rate / 20
+		// Bursts of up to 50 ms, but never less than one 64 KB read, or a slow
+		// rate could never pay for a whole read.
+		if burst := max(b.rate/20, 64<<10); b.tok > burst {
+			b.tok = burst
 		}
 		b.last = now
 		if b.tok >= float64(n) {
@@ -48,10 +59,20 @@ func (b *bucket) take(n int) {
 	}
 }
 
+// newOwn is a bucket for one request's own rate; nil (no cap) when mbps is 0.
+func newOwn(mbps float64) *bucket {
+	if mbps <= 0 {
+		return nil
+	}
+	return &bucket{rate: mbps * 1e6 / 8, last: time.Now()}
+}
+
 func main() {
 	downMbps := flag.Float64("down", 400, "download rate in Mbps")
 	upMbps := flag.Float64("up", 40, "upload rate in Mbps")
 	addr := flag.String("addr", "127.0.0.1:9000", "listen address")
+	delay := flag.Duration("delay", 0, "pause before each answer, like Cloudflare's per-request cost (e.g. 150ms)")
+	perReq := flag.Float64("perreq", 0, "cap on each request's own rate in Mbps (0: none)")
 	flag.Parse()
 	down := &bucket{rate: *downMbps * 1e6 / 8, last: time.Now()}
 	up := &bucket{rate: *upMbps * 1e6 / 8, last: time.Now()}
@@ -59,22 +80,24 @@ func main() {
 	buf := make([]byte, 64<<10)
 	http.HandleFunc("/meta", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Referer") == "" {
-			w.WriteHeader(403)
-			fmt.Fprint(w, "{}")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = fmt.Fprint(w, "{}")
 			return
 		}
-		fmt.Fprint(w, `{"hostname":"speed.cloudflare.com","clientIp":"73.14.122.9","httpProtocol":"HTTP/1.1","asn":7922,"asOrganization":"Comcast Cable","colo":{"iata":"DEN","lat":39.861698,"lon":-104.672997,"cca2":"US","region":"North America","city":"Denver"},"country":"US","city":"Aurora","region":"Colorado","postalCode":"80014","latitude":"39.66","longitude":"-104.83"}`)
+		_, _ = fmt.Fprint(w, `{"hostname":"speed.cloudflare.com","clientIp":"73.14.122.9","httpProtocol":"HTTP/1.1","asn":7922,"asOrganization":"Comcast Cable","colo":{"iata":"DEN","lat":39.861698,"lon":-104.672997,"cca2":"US","region":"North America","city":"Denver"},"country":"US","city":"Aurora","region":"Colorado","postalCode":"80014","latitude":"39.66","longitude":"-104.83"}`)
 	})
 	http.HandleFunc("/locations", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `[{"iata":"DEN","lat":39.8561,"lon":-104.6737,"cca2":"US","region":"North America","city":"Denver"}]`)
+		_, _ = fmt.Fprint(w, `[{"iata":"DEN","lat":39.8561,"lon":-104.6737,"cca2":"US","region":"North America","city":"Denver"}]`)
 	})
 	http.HandleFunc("/__down", func(w http.ResponseWriter, r *http.Request) {
 		// Like Cloudflare: large downloads need a Referer.
 		if n, _ := strconv.ParseInt(r.URL.Query().Get("bytes"), 10, 64); n > 10e6 && r.Header.Get("Referer") == "" {
-			http.Error(w, "forbidden", 403)
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		n, _ := strconv.ParseInt(r.URL.Query().Get("bytes"), 10, 64)
+		time.Sleep(*delay)
+		own := newOwn(*perReq)
 		w.Header().Set("Content-Length", strconv.FormatInt(n, 10))
 		for n > 0 {
 			k := int64(len(buf))
@@ -82,6 +105,7 @@ func main() {
 				k = n
 			}
 			down.take(int(k))
+			own.take(int(k))
 			if _, err := w.Write(buf[:k]); err != nil {
 				return
 			}
@@ -90,10 +114,12 @@ func main() {
 	})
 	http.HandleFunc("/__up", func(w http.ResponseWriter, r *http.Request) {
 		b := make([]byte, 64<<10)
+		own := newOwn(*perReq)
 		for {
 			n, err := r.Body.Read(b)
 			if n > 0 {
 				up.take(n)
+				own.take(n)
 			}
 			if err == io.EOF {
 				break
@@ -102,7 +128,8 @@ func main() {
 				return
 			}
 		}
-		w.Write([]byte("ok"))
+		time.Sleep(*delay)
+		_, _ = w.Write([]byte("ok"))
 	})
 	err := http.ListenAndServe(*addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")

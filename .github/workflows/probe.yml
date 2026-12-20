@@ -1,0 +1,56 @@
+name: Live check
+
+# Runs against the real Cloudflare service from a GitHub Windows runner:
+#  - this build and main's, alternately, with default settings
+#  - tools/cfprobe: how the service scales with connections (the ceiling)
+# Start it from Actions > Live check > Run workflow; it also runs on pushes to
+# claude/* branches that change this file.
+on:
+  workflow_dispatch:
+    inputs:
+      rounds:
+        description: Rounds of each build
+        default: "3"
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/probe.yml"]
+
+jobs:
+  live:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build this version, main's, and the probe
+        shell: pwsh
+        run: |
+          go build -o new.exe .
+          go build -o probe.exe ./tools/cfprobe
+          git worktree add ../main-src origin/main
+          Push-Location ../main-src; go build -o "$env:GITHUB_WORKSPACE/old.exe" .; Pop-Location
+      - name: This build vs main, alternating
+        shell: pwsh
+        run: |
+          $rounds = [int]("${{ inputs.rounds }}" -replace '^$', '3')
+          function Run($exe, $label, $fixed) {
+            $dir = Join-Path $env:RUNNER_TEMP $label; New-Item -ItemType Directory -Force $dir | Out-Null
+            if ($fixed) { '{"fixedStreams":true}' | Set-Content (Join-Path $dir settings.json) }
+            $j = & $exe -run -json -data $dir 2>$null | ConvertFrom-Json
+            "{0,-14} down {1,7:N0} Mbps ({2,2} conns)   up {3,7:N0} Mbps ({4,2} conns, confirmed {5}, sent {6,7:N0})" -f $label, $j.download.mbps, $j.download.streams, $j.upload.mbps, $j.upload.streams, [bool]$j.upload.confirmed, $j.upload.sentMbps
+            Start-Sleep 5
+          }
+          foreach ($r in 1..$rounds) {
+            "--- round $r"
+            if ($r % 2) { Run ./old.exe "main" $false; Run ./new.exe "this build" $false }
+            else { Run ./new.exe "this build" $false; Run ./old.exe "main" $false }
+          }
+          "--- this build with the connection count fixed"
+          Run ./new.exe "fixed" $true
+      - name: What the service can carry (raw probe)
+        run: |
+          ./probe.exe -dir up -conns 6,24 -sizes 50 -seconds 8
+          ./probe.exe -dir down -conns 6,24 -sizes 25 -seconds 8

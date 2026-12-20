@@ -18,7 +18,8 @@ type Settings struct {
 	DirectionSeconds float64 `json:"directionSeconds"` // length of the download phase, and of the upload phase
 	IdleSeconds      float64 `json:"idleSeconds"`      // quiet line at the start: idle latency, jitter and loss
 	WarmupSeconds    float64 `json:"warmupSeconds"`    // left out of each phase while TCP ramps up
-	Streams          int     `json:"streams"`          // TCP connections in each direction
+	Streams          int     `json:"streams"`          // TCP connections in each direction, to start with
+	FixedStreams     bool    `json:"fixedStreams"`     // never add connections on a fast line
 	ProbeRate        int     `json:"probeRate"`        // pings per second, all through the test
 	RadarToken       string  `json:"radarToken"`       // Cloudflare API token for the comparison with other users
 }
@@ -111,6 +112,7 @@ func (s Settings) public() map[string]any {
 		"idleSeconds":      s.IdleSeconds,
 		"warmupSeconds":    s.WarmupSeconds,
 		"streams":          s.Streams,
+		"fixedStreams":     s.FixedStreams,
 		"probeRate":        s.ProbeRate,
 		"radarToken":       tok,
 		"defaults":         defaultSettings(),
