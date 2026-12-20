@@ -58,7 +58,8 @@ The owner is a network engineer. Goals, in order:
 | `compare.go` | `-compare`: runs this test, M-Lab `ndt7-client` and Ookla `speedtest` back to back, rotating order, median and spread, CSV |
 | `web/index.html` | The whole page, the web engine (`<script type="text/plain" id="engineSrc">`, run in a blob Worker), styles, guide |
 | `tools/cfmock` | Local stand-in for speed.cloudflare.com with fixed download and upload rates; `-delay` mimics Cloudflare's per-request cost, `-perreq` caps each request's own rate |
-| `tools/cfprobe` | Experiment tool: measures how the real service scales with connection count and request size (per-request rate, server answer time). `probe.yml` runs it on a GitHub Windows runner |
+| `cpu*.go` | How busy the whole computer's processor is (GetSystemTimes on Windows, /proc/stat on Linux) |
+| `tools/cfprobe` | Experiment tool: measures how the real service scales with connection count and request size (per-request rate, server answer time); `-ping N` times TCP connections from outside the app, to run beside a load. `probe.yml` runs it on a GitHub Windows runner |
 
 The exe embeds `web/index.html`, so text changes reach the desktop app only
 with a new release. The web version updates on every push to main.
@@ -88,6 +89,16 @@ with a new release. The web version updates on every push to main.
   most). The steady state starts 1 s after the last batch. `fixedStreams`
   turns it off (single-flow troubleshooting). Each phase reports the count it
   used (`streams`). A 1 Gbps line with six connections never triggers it.
+- **Don't overload the computer being tested (`cpu.go`).** No batch is added
+  while the whole computer's processor is ≥70% busy (`maxAddCPU`). Found live
+  on a 4-core runner: 24 connections receiving 11 Gbps kept the processor
+  80–100% busy, and pings from a *separate* program rose from 9.5 to 32 ms
+  (loaded latency +74 ms in the app), while 7 Gbps of upload at 25% busy added
+  nothing. So the "bufferbloat" was the computer, not the line. With the cap:
+  download 11–14.5 Gbps at +0.1–4.6 ms. A stricter rule (predicting CPU after
+  the next batch) would hold +0 ms but read a 14 Gbps line about 20% low;
+  throughput accuracy won. Each phase reports `cpuPct` (measured part), and at
+  ≥90% the result carries a note that the computer may be the limit.
 - **Server-confirmed upload.** An upload request's answer means every byte
   arrived. Each request's bytes are spread over the time since the previous
   answer on its connection, then summed over a shared window, from the end of
