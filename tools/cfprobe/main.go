@@ -14,6 +14,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -242,11 +243,50 @@ func main() {
 	secs := flag.Float64("seconds", 8, "seconds per run")
 	warm := flag.Float64("warm", 2, "seconds left out at the start")
 	pause := flag.Float64("pause", 2, "seconds between runs")
+	pingSecs := flag.Float64("ping", 0, "instead: time TCP connections to the server, 10 a second, for this many seconds (run it beside a load to see latency under load from outside that program)")
 	flag.Parse()
+	if *pingSecs > 0 {
+		pingFor(*pingSecs)
+		return
+	}
 	for _, c := range ints(*conns) {
 		for _, s := range ints(*sizes) {
 			one(*dir, c, int64(s)*1e6, *secs, *warm)
 			time.Sleep(time.Duration(*pause * float64(time.Second)))
 		}
 	}
+}
+
+// pingFor times a TCP connection to the server 10 times a second and prints
+// the median and 90th percentile.
+func pingFor(secs float64) {
+	u := strings.TrimPrefix(strings.TrimPrefix(*server, "https://"), "http://")
+	port := "443"
+	if strings.HasPrefix(*server, "http://") {
+		port = "80"
+	}
+	if h, p, err := net.SplitHostPort(u); err == nil {
+		u, port = h, p
+	}
+	ips, err := net.LookupIP(u)
+	if err != nil || len(ips) == 0 {
+		fmt.Println("ping: no address:", err)
+		return
+	}
+	addr := net.JoinHostPort(ips[0].String(), port)
+	var rtts []float64
+	lost := 0
+	end := time.Now().Add(time.Duration(secs * float64(time.Second)))
+	for time.Now().Before(end) {
+		t := time.Now()
+		c, err := net.DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			lost++
+		} else {
+			rtts = append(rtts, float64(time.Since(t).Microseconds())/1000)
+			_ = c.Close()
+		}
+		time.Sleep(100*time.Millisecond - time.Since(t))
+	}
+	fmt.Printf("ping %s: median %.1f ms, p90 %.1f ms, n=%d, lost %d\n", addr, pct(rtts, 50), pct(rtts, 90), len(rtts), lost)
 }

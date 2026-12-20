@@ -1,0 +1,43 @@
+name: Experiment (temporary)
+on:
+  push:
+    branches: ["claude/loaded-latency"]
+    paths: [".github/workflows/experiment.yml", "tools/cfprobe/**", "engine.go"]
+jobs:
+  latency:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: |
+          go build -o probe.exe ./tools/cfprobe
+          go build -o st.exe .
+      - name: Latency from a separate program, idle and under load
+        shell: pwsh
+        run: |
+          "logical CPUs: $env:NUMBER_OF_PROCESSORS"
+          "idle:"; ./probe.exe -ping 5
+          foreach ($case in @(@("down",6,25),@("down",24,25),@("up",6,50),@("up",24,50))) {
+            $p = Start-Process ./probe.exe -ArgumentList "-dir $($case[0]) -conns $($case[1]) -sizes $($case[2]) -seconds 12" -PassThru -NoNewWindow -RedirectStandardOutput "load.txt"
+            Start-Sleep 3
+            $cpu = Start-Job { (Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 7).CounterSamples.CookedValue }
+            $ping = ./probe.exe -ping 7
+            $c = Receive-Job $cpu -Wait; $p.WaitForExit()
+            "{0} {1,2} conns: {2}   CPU avg {3:N0}% max {4:N0}%   load: {5}" -f $case[0], $case[1], $ping, ($c | Measure-Object -Average).Average, ($c | Measure-Object -Maximum).Maximum, ((Get-Content load.txt) -replace '\s+', ' ')
+            Start-Sleep 3
+          }
+      - name: Engine loaded latency, added connections on and off
+        shell: pwsh
+        run: |
+          function Eng($label, $fixed) {
+            $dir = Join-Path $env:RUNNER_TEMP $label; New-Item -ItemType Directory -Force $dir | Out-Null
+            if ($fixed) { '{"fixedStreams":true}' | Set-Content (Join-Path $dir settings.json) }
+            $cpu = Start-Job { (Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 32).CounterSamples.CookedValue }
+            $j = ./st.exe -run -json -data $dir 2>$null | ConvertFrom-Json
+            $c = Receive-Job $cpu -Wait
+            "{0,-6} idle {1,5:N1} ms | down {2,6:N0} Mbps {3,2} conns, loaded {4,5:N1} ms | up {5,6:N0} Mbps {6,2} conns, loaded {7,5:N1} ms | CPU avg {8:N0}% max {9:N0}%" -f $label, $j.idle.median, $j.download.mbps, $j.download.streams, $j.download.latency.median, $j.upload.mbps, $j.upload.streams, $j.upload.latency.median, ($c | Measure-Object -Average).Average, ($c | Measure-Object -Maximum).Maximum
+            Start-Sleep 5
+          }
+          foreach ($r in 1,2) { Eng "auto" $false; Eng "fixed" $true }
