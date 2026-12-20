@@ -14,20 +14,6 @@ jobs:
       - run: |
           go build -o probe.exe ./tools/cfprobe
           go build -o st.exe .
-      - name: Latency from a separate program, idle and under load
-        shell: pwsh
-        run: |
-          "logical CPUs: $env:NUMBER_OF_PROCESSORS"
-          "idle:"; ./probe.exe -ping 5
-          foreach ($case in @(@("down",6,25),@("down",24,25),@("up",6,50),@("up",24,50))) {
-            $p = Start-Process ./probe.exe -ArgumentList "-dir $($case[0]) -conns $($case[1]) -sizes $($case[2]) -seconds 12" -PassThru -NoNewWindow -RedirectStandardOutput "load.txt"
-            Start-Sleep 3
-            $cpu = Start-Job { (Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 7).CounterSamples.CookedValue }
-            $ping = ./probe.exe -ping 7
-            $c = Receive-Job $cpu -Wait; $p.WaitForExit()
-            "{0} {1,2} conns: {2}   CPU avg {3:N0}% max {4:N0}%   load: {5}" -f $case[0], $case[1], $ping, ($c | Measure-Object -Average).Average, ($c | Measure-Object -Maximum).Maximum, ((Get-Content load.txt) -replace '\s+', ' ')
-            Start-Sleep 3
-          }
       - name: Engine loaded latency, added connections on and off
         shell: pwsh
         run: |
@@ -37,7 +23,7 @@ jobs:
             $cpu = Start-Job { (Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 32).CounterSamples.CookedValue }
             $j = ./st.exe -run -json -data $dir 2>$null | ConvertFrom-Json
             $c = Receive-Job $cpu -Wait
-            "{0,-6} idle {1,5:N1} ms | down {2,6:N0} Mbps {3,2} conns, loaded {4,5:N1} ms | up {5,6:N0} Mbps {6,2} conns, loaded {7,5:N1} ms | CPU avg {8:N0}% max {9:N0}%" -f $label, $j.idle.median, $j.download.mbps, $j.download.streams, $j.download.latency.median, $j.upload.mbps, $j.upload.streams, $j.upload.latency.median, ($c | Measure-Object -Average).Average, ($c | Measure-Object -Maximum).Maximum
+            "{0,-6} idle {1,5:N1} ms | down {2,6:N0} Mbps {3,2} conns, loaded {4,5:N1} ms, cpu {5}% | up {6,6:N0} Mbps {7,2} conns, loaded {8,5:N1} ms, cpu {9}%, confirmed {10} | warnings {11}" -f $label, $j.idle.median, $j.download.mbps, $j.download.streams, $j.download.latency.median, $j.download.cpuPct, $j.upload.mbps, $j.upload.streams, $j.upload.latency.median, $j.upload.cpuPct, [bool]$j.upload.confirmed, @($j.warnings).Count
             Start-Sleep 5
           }
-          foreach ($r in 1,2) { Eng "auto" $false; Eng "fixed" $true }
+          foreach ($r in 1,2,3) { Eng "auto" $false; Eng "fixed" $true }

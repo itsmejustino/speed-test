@@ -182,6 +182,9 @@ func textReport(r *Result) string {
 	if d, u := r.Download.Streams, r.Upload.Streams; d != r.Config.Streams || u != r.Config.Streams {
 		conns += fmt.Sprintf(" (download %d, upload %d)", d, u)
 	}
+	if d, u := r.Download.CPUPct, r.Upload.CPUPct; d > 0 || u > 0 {
+		conns += fmt.Sprintf(", processor busy: download %.0f%%, upload %.0f%%", d, u)
+	}
 	line("Test: %s s each way, %s, %s s warm-up left out", trimNum(r.Config.DirectionSeconds), conns, trimNum(r.Config.WarmupSeconds))
 	return b.String()
 }

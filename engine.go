@@ -68,6 +68,9 @@ type PhaseStats struct {
 	// counted as it entered the send buffer.
 	Confirmed bool    `json:"confirmed,omitempty"`
 	SentMbps  float64 `json:"sentMbps,omitempty"`
+	// How busy the whole computer's processor was during the measured part, in
+	// percent (omitted where the system can't tell).
+	CPUPct float64 `json:"cpuPct,omitempty"`
 }
 
 // What Cloudflare's own TCP stack saw on our connections (its Server-Timing
@@ -689,8 +692,11 @@ func (r *Run) transfer(kind string) (PhaseStats, error) {
 	// and the total grows with the connection count (16 reached 11 Gbps up), so
 	// six alone can't fill a multi-gigabit line. The steady state starts a
 	// second after the last batch, once the new connections have ramped up.
+	// No batch is added while the computer's processor is maxAddCPU busy or
+	// more (see cpu.go): past that, the test measures the computer.
 	steadyFrom := warm
 	nextCheck, rampUntil, lastAddRate := 1.0, math.Min(6, 0.4*dur.Seconds()), 0.0
+	rampCPU, steadyCPU := newCPUMeter(), newCPUMeter()
 loop:
 	for {
 		select {
@@ -725,12 +731,14 @@ loop:
 				nextCheck = el + 1
 				a := pts[len(pts)-3] // half a second ago
 				rate := float64(b-a.b) * 8 / 1e6 / (el - a.el)
-				if rate/float64(n) >= addStreamMbps && rate >= lastAddRate*1.1 {
+				busy := rampCPU.read()
+				if rate/float64(n) >= addStreamMbps && rate >= lastAddRate*1.1 && busy < maxAddCPU {
 					lastAddRate = rate
 					for k := 0; k < base && n+k < limit; k++ {
 						launch()
 					}
 					steadyFrom = math.Max(steadyFrom, el+1)
+					steadyCPU = newCPUMeter()
 				} else {
 					rampUntil = 0 // no gain left to find
 				}
@@ -755,6 +763,7 @@ loop:
 	}
 	tick.Stop()
 	end := r.t()
+	cpuBusy := steadyCPU.read()
 	waitTimeout(&wg, 5*time.Second)
 	r.markPhase(kind, start, end)
 
@@ -820,6 +829,12 @@ loop:
 	if confirmed {
 		st.SentMbps, st.Mbps, st.Confirmed = st.Mbps, conf, true
 	}
+	if cpuBusy >= 0 {
+		st.CPUPct = math.Round(cpuBusy * 100)
+		if cpuBusy >= 0.9 {
+			r.warn(fmt.Sprintf("This computer's processor was %.0f%% busy during the %s, so the speed may be limited by the computer, and latency under load may include the computer's own delay. Close other programs or test from a faster computer to rule it out.", st.CPUPct, kind))
+		}
+	}
 	r.emit("phaseResult", "name", kind, "stats", st)
 	return st, nil
 }
@@ -836,6 +851,7 @@ loop:
 const (
 	maxStreams    = 24
 	addStreamMbps = 200.0
+	maxAddCPU     = 0.70
 	firstUpload   = 256 << 10 // bytes
 )
 

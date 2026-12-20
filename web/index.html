@@ -2313,7 +2313,8 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
   // "6 connections", or with more added on a fast line, "6 connections (download 18, upload 24)".
   function connText(r) {
     var n = r.config.streams, d = r.download.streams || n, u = r.upload.streams || n;
-    return n + ' connections' + (d !== n || u !== n ? ' (download ' + d + ', upload ' + u + ')' : '');
+    return n + ' connections' + (d !== n || u !== n ? ' (download ' + d + ', upload ' + u + ')' : '') +
+      (r.download.cpuPct || r.upload.cpuPct ? ', processor busy: download ' + Math.round(r.download.cpuPct || 0) + '%, upload ' + Math.round(r.upload.cpuPct || 0) + '%' : '');
   }
   $('copyReport').addEventListener('click', function () {
     var r = ui.reportOf; if (!r) return;
